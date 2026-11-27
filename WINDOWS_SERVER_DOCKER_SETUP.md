@@ -120,25 +120,18 @@ sudo apt install -y git curl ca-certificates gnupg ufw
 
 ## Step 6 — Install Docker Engine & Docker Compose
 
+Run one line at a time inside the Ubuntu SSH session:
+
 ```bash
-sudo install -m 0755 -d /etc/apt/keyrings
-sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-sudo chmod a+r /etc/apt/keyrings/docker.asc
+curl -fsSL https://get.docker.com | sudo sh
+```
 
-echo \
-  "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu \
-  $(. /etc/os-release && echo "$VERSION_CODENAME") stable" | \
-  sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+```bash
+sudo systemctl enable --now docker && sudo usermod -aG docker $USER && newgrp docker
+```
 
-sudo apt update
-sudo apt install -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
-
-sudo systemctl enable --now docker
-sudo usermod -aG docker $USER
-newgrp docker
-
-docker --version
-docker compose version
+```bash
+docker --version && docker compose version
 ```
 
 ---
