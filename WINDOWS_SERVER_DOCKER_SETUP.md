@@ -93,21 +93,23 @@ Set-VMFirmware -VMName "Odoo19-Docker" -FirstBootDevice $HDD
 
 ## Step 5 — SSH into Ubuntu & Update Packages
 
-Check the VM IP in the Hyper-V console:
-
-```bash
-ip -br addr
-```
-
-*(Optional, if using DHCP and you want a static IP, update `/etc/netplan/50-cloud-init.yaml` and run `sudo chmod 600 /etc/netplan/50-cloud-init.yaml && sudo netplan apply`.)*
-
-Connect from PowerShell:
+Check the VM IP from **Windows PowerShell (Admin)**:
 
 ```powershell
-ssh odoo_admin@192.168.1.50
+(Get-VMNetworkAdapter -VMName "Odoo19-Docker").IPAddresses
 ```
 
-Update Ubuntu and install base tools:
+*(Or inside the **Ubuntu Hyper-V console**, run `ip -br addr`.)*
+
+*(Optional, if using DHCP and you want a static IP, run inside Ubuntu: update `/etc/netplan/50-cloud-init.yaml` and run `sudo chmod 600 /etc/netplan/50-cloud-init.yaml && sudo netplan apply`.)*
+
+Connect from **Windows PowerShell**:
+
+```powershell
+ssh odoo_admin@<VM_IP>
+```
+
+Run inside the **Ubuntu SSH session** to update Ubuntu and install base tools:
 
 ```bash
 sudo apt update && sudo apt upgrade -y
