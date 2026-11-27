@@ -61,7 +61,7 @@ Add-VMDvdDrive -VMName $VMName -Path $ISOPath
 Set-VMProcessor -VMName $VMName -Count 4
 Set-VMMemory -VMName $VMName -DynamicMemoryEnabled $false
 Set-VMFirmware -VMName $VMName -EnableSecureBoot On -SecureBootTemplate "MicrosoftUEFICertificateAuthority"
-Set-VM -Name $VMName -AutomaticStartAction AlwaysStart -AutomaticStartDelay 10 -AutomaticStopAction ShutDown
+Set-VM -Name $VMName -AutomaticStartAction Start -AutomaticStartDelay 10 -AutomaticStopAction ShutDown
 
 $DVD = Get-VMDvdDrive -VMName $VMName
 Set-VMFirmware -VMName $VMName -FirstBootDevice $DVD
