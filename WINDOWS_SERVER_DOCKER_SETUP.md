@@ -4,7 +4,8 @@
 
 > `Virtualization: Enabled` in Task Manager only confirms BIOS VT-x/AMD-V is enabled—not that the Hyper-V role is installed.
 
-1. Open PowerShell as Administrator: Right-click **Start** → **Windows PowerShell (Admin)** (or **Terminal (Admin)**). *(Title bar displays `Administrator: Windows PowerShell`.)*
+1. Open **Windows PowerShell (Admin)** (not Command Prompt `cmd.exe` and not PowerShell ISE): Right-click **Start** → **Windows PowerShell (Admin)**.
+   - Confirm the prompt starts with `PS C:\...>` (if it doesn't, type `powershell` and press **Enter**; if `Get-WindowsFeature` still isn't recognized, the OS is Windows 10/11 rather than Windows Server).
 2. Check if the Hyper-V role is installed:
    ```powershell
    Get-WindowsFeature -Name Hyper-V
@@ -36,91 +37,107 @@
    ```powershell
    New-VMSwitch -Name "ExternalSwitch" -NetAdapterName "Ethernet" -AllowManagementOS $true
    ```
+4. If your NIC is a **Broadcom NetXtreme** adapter, disable VMQ so Hyper-V doesn't stall VM SSH or downloads (replace `"Ethernet"` with your adapter `Name`):
+   ```powershell
+   Disable-NetAdapterVmq -Name "Ethernet"
+   ```
 
 ---
 
 ## Step 3 — Download Ubuntu 24.04 LTS ISO & Create VM (Windows PowerShell as Admin)
 
-```powershell
-New-Item -ItemType Directory -Force -Path D:\ISOs | Out-Null
-Invoke-WebRequest -Uri "https://releases.ubuntu.com/24.04/ubuntu-24.04.3-live-server-amd64.iso" -OutFile "D:\ISOs\ubuntu-24.04-live-server-amd64.iso"
-```
+1. Check free space across drives so you pick a partition with enough space (e.g. `D:`):
+   ```powershell
+   Get-PSDrive -PSProvider FileSystem
+   ```
+2. Download the Ubuntu ISO (`$ProgressPreference = 'SilentlyContinue'` avoids slow PowerShell 5.1 progress-bar downloads; or use `curl.exe -L -o D:\ISOs\ubuntu-24.04-live-server-amd64.iso ...`):
+   ```powershell
+   $ProgressPreference = 'SilentlyContinue'
+   New-Item -ItemType Directory -Force -Path D:\ISOs | Out-Null
+   Invoke-WebRequest -Uri "https://releases.ubuntu.com/24.04/ubuntu-24.04.3-live-server-amd64.iso" -OutFile "D:\ISOs\ubuntu-24.04-live-server-amd64.iso"
+   ```
+3. Create and start the VM (sets `$ErrorActionPreference = "Stop"` so PowerShell stops immediately if any line fails):
+   ```powershell
+   $ErrorActionPreference = "Stop"
+   $VMName = "Odoo19-Docker"
+   $VMPath = "D:\HyperV\$VMName"
+   $ISOPath = "D:\ISOs\ubuntu-24.04-live-server-amd64.iso"
 
-```powershell
-$VMName = "Odoo19-Docker"
-$VMPath = "D:\HyperV\$VMName"
-$ISOPath = "D:\ISOs\ubuntu-24.04-live-server-amd64.iso"
+   New-Item -ItemType Directory -Force -Path $VMPath | Out-Null
 
-New-Item -ItemType Directory -Force -Path $VMPath | Out-Null
+   New-VM -Name $VMName -MemoryStartupBytes 8GB -Generation 2 -Path $VMPath -SwitchName "ExternalSwitch"
+   New-VHD -Path "$VMPath\$VMName.vhdx" -SizeBytes 100GB -Dynamic
+   Add-VMHardDiskDrive -VMName $VMName -Path "$VMPath\$VMName.vhdx"
+   Add-VMDvdDrive -VMName $VMName -Path $ISOPath
 
-New-VM -Name $VMName -MemoryStartupBytes 8GB -Generation 2 -Path $VMPath -SwitchName "ExternalSwitch"
-New-VHD -Path "$VMPath\$VMName.vhdx" -SizeBytes 100GB -Dynamic
-Add-VMHardDiskDrive -VMName $VMName -Path "$VMPath\$VMName.vhdx"
-Add-VMDvdDrive -VMName $VMName -Path $ISOPath
+   Set-VMProcessor -VMName $VMName -Count 4
+   Set-VMMemory -VMName $VMName -DynamicMemoryEnabled $false
+   Set-VMFirmware -VMName $VMName -EnableSecureBoot On -SecureBootTemplate "MicrosoftUEFICertificateAuthority"
+   Set-VM -Name $VMName -AutomaticStartAction Start -AutomaticStartDelay 10 -AutomaticStopAction ShutDown
 
-Set-VMProcessor -VMName $VMName -Count 4
-Set-VMMemory -VMName $VMName -DynamicMemoryEnabled $false
-Set-VMFirmware -VMName $VMName -EnableSecureBoot On -SecureBootTemplate "MicrosoftUEFICertificateAuthority"
-Set-VM -Name $VMName -AutomaticStartAction Start -AutomaticStartDelay 10 -AutomaticStopAction ShutDown
+   $DVD = Get-VMDvdDrive -VMName $VMName
+   Set-VMFirmware -VMName $VMName -FirstBootDevice $DVD
 
-$DVD = Get-VMDvdDrive -VMName $VMName
-Set-VMFirmware -VMName $VMName -FirstBootDevice $DVD
-
-Start-VM -Name $VMName
-```
+   Start-VM -Name $VMName
+   ```
 
 ---
 
 ## Step 4 — Install Ubuntu Server
 
-Open **Hyper-V Manager** → connect to `Odoo19-Docker` and complete the installer:
-- Select **Ubuntu Server**.
-- Configure a **Static IPv4** (e.g. `192.168.1.50/24`) or keep DHCP.
-- Use the entire disk.
-- Create your user (e.g. `odoo_admin`) and hostname (e.g. `odoo19-srv`).
-- Enable **`[X] Install OpenSSH server`**.
-- Reboot when finished.
+Open **Hyper-V Manager** → right-click `Odoo19-Docker` → **Connect**, click inside the console window, and complete the installer:
+- **Keyboard**: Leave `English (US)` → **Done** *(do **not** select `Identify keyboard`; press `Esc` or `Cancel` if opened)*.
+- **Network**: Select **Ubuntu Server**; configure a **Static IPv4** (if given one by IT) or keep DHCP → **Done**.
+- **Mirror**: If the mirror check fails with **`403 Forbidden`** or DNS error, press **Done** (or temporarily set `eth0` IPv4 to **Disabled** and re-enable after install) to install offline from the ISO.
+- **Storage**: Highlight **`[ Done ]`** (not `Reset`) → **Continue**.
+- **Profile**: Enter your name, server name (`odoo19-srv`), username (`odoo_admin`), and password.
+- **SSH Setup**: Check **`[X] Install OpenSSH server`** and leave **Import SSH key** set to **`No`**.
+- **Featured Server Snaps**: Leave everything unchecked → **Done**.
+- **If installer hangs on `connecting... /` for >1 minute**: Run `Restart-VM -Name "Odoo19-Docker" -Force` in PowerShell.
+- **Finish**: Wait until **`Install complete!`** → **Reboot Now** (or `Please remove the installation medium`).
 
-Eject the ISO and boot from disk (Windows PowerShell as Admin):
+Only **after** `Install complete!`, eject the ISO, set the virtual hard disk as first boot device, and start Ubuntu (Windows PowerShell as Admin):
 
 ```powershell
-Set-VMDvdDrive -VMName "Odoo19-Docker" -Path $null
-$HDD = Get-VMHardDiskDrive -VMName "Odoo19-Docker"
-Set-VMFirmware -VMName "Odoo19-Docker" -FirstBootDevice $HDD
+Stop-VM -Name "Odoo19-Docker" -Force; Set-VMDvdDrive -VMName "Odoo19-Docker" -Path $null; $HDD = Get-VMHardDiskDrive -VMName "Odoo19-Docker"; Set-VMFirmware -VMName "Odoo19-Docker" -FirstBootDevice $HDD; Start-VM -Name "Odoo19-Docker"
 ```
+
+*(If UEFI reports `No operating system was loaded`, Ubuntu didn't finish installing—re-attach the ISO with `Set-VMDvdDrive -VMName "Odoo19-Docker" -Path "D:\ISOs\ubuntu-24.04-live-server-amd64.iso"`, set `-FirstBootDevice $DVD`, and reinstall.)*
 
 ---
 
-## Step 5 — SSH into Ubuntu & Update Packages
+## Step 5 — SSH into Ubuntu, Verify Firewall/SSL & Update Packages
 
-Check the VM IP from **Windows PowerShell (Admin)**:
-
-```powershell
-(Get-VMNetworkAdapter -VMName "Odoo19-Docker").IPAddresses
-```
-
-*(Or inside the **Ubuntu Hyper-V console**, run `ip -br addr`.)*
-
-*(Optional, if using DHCP and you want a static IP, run inside Ubuntu: update `/etc/netplan/50-cloud-init.yaml` and run `sudo chmod 600 /etc/netplan/50-cloud-init.yaml && sudo netplan apply`.)*
-
-Connect from **Windows PowerShell**:
-
-```powershell
-ssh odoo_admin@<VM_IP>
-```
-
-Run inside the **Ubuntu SSH session** to update Ubuntu and install base tools:
-
-```bash
-sudo apt update && sudo apt upgrade -y
-sudo apt install -y git curl ca-certificates gnupg ufw
-```
+1. Check the VM IP from **Windows PowerShell (Admin)**:
+   ```powershell
+   (Get-VMNetworkAdapter -VMName "Odoo19-Docker").IPAddresses
+   ```
+   *(This can return empty until Hyper-V integration services are running. If empty, log in inside the **Hyper-V Manager → Connect** console and run `ip -br addr` **inside Ubuntu**—not PowerShell.)*
+2. Connect from regular **Windows PowerShell** (`Win + R` → `powershell` — **do NOT use PowerShell ISE**, as `ssh` hangs silently on interactive prompts):
+   ```powershell
+   ssh odoo_admin@<VM_IP>
+   ```
+3. Run a firewall / SSL inspection check **inside the Ubuntu SSH session** before installing packages:
+   ```bash
+   curl -I https://get.docker.com
+   ```
+   - If you get **`403 Forbidden`**, **`Could not resolve host`**, or **`curl: (60) SSL certificate problem: self-signed certificate in certificate chain`** (corporate Sophos/FortiGate firewall):
+     1. Ask IT to assign a static IP / DHCP reservation for the VM's MAC (`00:15:5d:01:db:00`), allow outbound DNS/HTTP/HTTPS (`archive.ubuntu.com`, `get.docker.com`, `download.docker.com`, `registry-1.docker.io`, `github.com`), and exempt the VM IP from SSL/TLS inspection (`Don't decrypt`).
+     2. Or, if IT requires SSL inspection, copy the firewall Root CA `.crt` to Ubuntu (`scp D:\ISOs\company-ca.crt odoo_admin@<VM_IP>:~/company-ca.crt`) and trust it in Ubuntu:
+        ```bash
+        sudo cp ~/company-ca.crt /usr/local/share/ca-certificates/company-ca.crt && sudo update-ca-certificates
+        ```
+4. Update Ubuntu and install base tools (inside Ubuntu SSH):
+   ```bash
+   sudo apt update && sudo apt upgrade -y
+   sudo apt install -y git curl ca-certificates gnupg ufw
+   ```
 
 ---
 
 ## Step 6 — Install Docker Engine & Docker Compose
 
-Run one line at a time inside the Ubuntu SSH session:
+Run **one line at a time** inside the Ubuntu SSH session (pasting multiple lines together in Windows console can scramble commands):
 
 ```bash
 curl -fsSL https://get.docker.com | sudo sh
